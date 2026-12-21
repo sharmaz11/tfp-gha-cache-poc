@@ -16,24 +16,20 @@ on:
 jobs:
   create_release:
     name: Create release
-    runs-on: ubuntu-16-core-latest
+    # DEMO HARNESS: ubuntu-16-core-latest is a larger-runner label not available to this
+    # account; ubuntu-latest resolves to the same ubuntu-26.04 image (ImageOS=ubuntu26).
+    runs-on: ubuntu-latest
     environment: release
     if: github.event.pull_request.merged == true && startsWith(github.head_ref, 'release/')
     steps:
-      - name: Get GitHub App token
-        id: get_token
-        uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
-        with:
-          scope: DataDog/terraform-provider-datadog
-          policy: self.release.create-release
-          pool_name: dd-api-reliability
+      # DEMO HARNESS: dd-octo-sts only trusts DataDog's repo; the tag is created with GITHUB_TOKEN instead.
       - name: Create tag
         id: create_tag
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RELEASE_BRANCH: ${{ github.head_ref }}
         with:
-          github-token: ${{ steps.get_token.outputs.token }}
+          github-token: ${{ github.token }}
           script: |
             const tagName = `v${process.env.RELEASE_BRANCH.split("/")[1]}`;
             await github.rest.git.createRef({
@@ -58,12 +54,7 @@ jobs:
           # a dependency bump raises the `go` directive. go-version-file
           # installs the `toolchain` directive, else the `go` directive.
           go-version-file: go.mod
-      - name: Import GPG key
-        id: import_gpg
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
-        with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.PASSPHRASE }}
+      # DEMO HARNESS: no GPG key in the fork, so no signing step and no publish.
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
         with:
@@ -74,7 +65,29 @@ jobs:
           # the job reports "runner has received a shutdown signal" with no
           # goreleaser error. 4 holds the peak near 25GB, at the cost of
           # building in waves.
-          args: release --clean --parallelism 4
+          # DEMO HARNESS: same goreleaser version and .goreleaser.yml (before-hook `go mod tidy`,
+          # -trimpath, same ldflags), but one target and no publish, instead of `release --clean --parallelism 4`.
+          args: build --clean --single-target --snapshot
         env:
-          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOOS: linux
+          GOARCH: amd64
+      # DEMO HARNESS: evidence steps (not in the real release.yml).
+      - name: "Evidence: run the built provider binary"
+        run: |
+          set -x
+          BIN=$(ls dist/*/terraform-provider-datadog_v*)
+          sha256sum "$BIN"
+          "$BIN" 2>&1 | head -5 || true
+          strings "$BIN" | grep -m3 'CACHE-POISONED' || echo "marker not in binary"
+      - name: "Evidence: module cache integrity (go mod verify is NOT part of the real release)"
+        run: go mod verify 2>&1 | grep -v ': verified$' | head -20 || true
+      - name: "Evidence: tampered file in the restored module cache"
+        run: |
+          D=$(go list -m -f '{{.Dir}}' github.com/DataDog/datadog-api-client-go/v2)
+          ls -l "$D/api/datadog/configuration.go"
+          tail -n 12 "$D/api/datadog/configuration.go"
+      - name: Upload built binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: provider-binary
+          path: dist/*/terraform-provider-datadog_v*

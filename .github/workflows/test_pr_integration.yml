@@ -155,11 +155,8 @@ jobs:
           # job, so opt in explicitly; without it every fork PR fails here
           # before a single test runs.
           allow-unsafe-pr-checkout: true
-      - name: Mint Datadog credentials
-        id: dd-sts
-        uses: DataDog/dd-sts-action@7d2d231c02fd54a3da912e582ff87cb995d1fd30 # v1.0.4
-        with:
-          policy: terraform-provider-datadog
+      # DEMO HARNESS (fork only): dd-sts removed -- the terraform-provider-datadog
+      # OIDC policy only trusts DataDog/terraform-provider-datadog. Does not touch the cache.
       - name: Install Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -176,11 +173,8 @@ jobs:
           wget -q "https://releases.hashicorp.com/terraform/${VERSION}/${ZIP}" -O "${ZIP}"
           printf '%s  %s\n' "${TERRAFORM_SHA256}" "${ZIP}" | sha256sum -c -
           unzip -o "${ZIP}"
-      - name: Sweep stale test resources
-        run: make sweep
-        env:
-          DD_TEST_CLIENT_API_KEY: ${{ steps.dd-sts.outputs.api_key }}
-          DD_TEST_CLIENT_APP_KEY: ${{ steps.dd-sts.outputs.app_key }}
+      # DEMO HARNESS (fork only): `make sweep` removed -- it deletes live resources in
+      # Datadog's test org and needs the dd-sts keys. The payload also runs under make testacc below.
       - name: Run selected integration tests
         run: make testacc
         env:
